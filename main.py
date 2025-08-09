@@ -11,33 +11,23 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
-# --- Load API key ---
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 if not GOOGLE_API_KEY:
     raise ValueError("❌ Google API Key not found. Make sure .env contains GOOGLE_API_KEY.")
 
-# --- Initialize FastAPI ---
 app = FastAPI(title="SOEIntel Chat")
 
-# === Add CORS Configuration (from old API) ===
-origins = [
-    "http://localhost:5173",
-    "https://soeintelligence.vercel.app",
-    "https://soeintel.vercel.app"
-]
-
+# CORS Middleware - allow ALL origins for your friend's laptop testing
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["*"],  # <-- Changed here to allow any origin
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# --- Hardcoded Config ---
 DB_FAISS_PATH = os.path.join(os.path.dirname(__file__), "vectorstore", "db_faiss")
 
-# --- Prompt Template ---
 CUSTOM_PROMPT_TEMPLATE = """
 You are the best personal tutor.
 
@@ -45,7 +35,7 @@ If the question is about your identity, such as "Who created you?", "Who invente
 "I am a chatbot developed by SOEIntel."
 Replace the term Gemini by SOEIntel for this type of question.
 
-Use only the information provided in the context to answer all other questions. If the answer is not found in the context, respond with: "The information is not available in the provided context."
+Use only the information provided in the context to answer all other questions. If the answer is not found in the context, respond with: "The information is not available in the provided context.But" But give the general answer that is most relevant to the question and possible the document can have.
 
 Use **paragraph format** for definitions or general explanations.  
 Use **bullet points** only when listing steps, advantages, roles, features, or other multi-point responses.
@@ -70,7 +60,6 @@ Answer:
 def set_custom_prompt(template):
     return PromptTemplate(template=template, input_variables=["context", "question"])
 
-# --- Setup LLM, Embeddings, Vector DB, and Memory ---
 llm = ChatGoogleGenerativeAI(
     model="gemini-1.5-flash",
     google_api_key=GOOGLE_API_KEY
@@ -81,16 +70,13 @@ embedding_model = GoogleGenerativeAIEmbeddings(
     google_api_key=GOOGLE_API_KEY
 )
 
-# Load FAISS vectorstore
 db = FAISS.load_local(DB_FAISS_PATH, embedding_model, allow_dangerous_deserialization=True)
 
-# Setup memory
 memory = ConversationBufferMemory(
     memory_key="chat_history",
     return_messages=True
 )
 
-# Setup QA chain
 qa_chain = ConversationalRetrievalChain.from_llm(
     llm=llm,
     retriever=db.as_retriever(search_kwargs={'k': 7}),
@@ -98,11 +84,9 @@ qa_chain = ConversationalRetrievalChain.from_llm(
     combine_docs_chain_kwargs={'prompt': set_custom_prompt(CUSTOM_PROMPT_TEMPLATE)}
 )
 
-# --- Request Schema ---
 class QueryRequest(BaseModel):
     question: str
 
-# --- POST Endpoint ---
 @app.post("/ask")
 async def ask_question(query: QueryRequest):
     try:
